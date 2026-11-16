@@ -20,7 +20,7 @@ func TestDetectOGGRecordsParseError(t *testing.T) {
 	if f.flac != nil {
 		t.Fatal("detectOGG() populated flac view for malformed data")
 	}
-	if f.oggErr == nil {
+	if f.OggCommentError() == nil {
 		t.Fatal("detectOGG() did not record parse failure")
 	}
 }

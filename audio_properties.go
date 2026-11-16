@@ -40,6 +40,18 @@ func (s AudioPropertiesStyle) String() string {
 	return "unknown"
 }
 
+// MP4AudioLayout describes the sample entries observed by the MP4 audio reader.
+type MP4AudioLayout uint8
+
+const (
+	MP4AudioUnverified MP4AudioLayout = iota
+	// MP4AudioSingleEntry reports a single recognised AAC or ALAC sample
+	// entry without an observed protection marker.
+	MP4AudioSingleEntry
+	MP4AudioProtected
+	MP4AudioAmbiguous
+)
+
 // AudioProperties summarises the decoded audio stream's shape:
 // duration, bitrate, sample rate, and channel count. Populated
 // lazily on the first [File.AudioProperties] call; zero values
@@ -52,6 +64,7 @@ type AudioProperties struct {
 	Channels   int
 	BitDepth   int // bits per sample; 0 when unknown or not applicable
 	Codec      string
+	MP4Layout  MP4AudioLayout // MP4 audio sample-entry evidence; zero for other formats.
 }
 
 // bitrateBps returns bytes * 8 / duration as bits per second. The
@@ -489,19 +502,35 @@ func (f *File) readMP4Audio() AudioProperties {
 			}
 		}
 	}
-	// Find audio trak.
+	// Preserve the first audio track's properties, but report a second audio
+	// track as ambiguous rather than implying the file has a single entry.
+	audioTracks := 0
+	unverifiedTrack := false
 	for _, trak := range findAllChildAtoms(f.src, moov, "trak") {
 		mdia, ok := findChildAtom(f.src, trak, "mdia")
 		if !ok {
+			unverifiedTrack = true
 			continue
 		}
 		hdlr, ok := findChildAtom(f.src, mdia, "hdlr")
-		if !ok {
+		if !ok || hdlr.dataSize < 24 {
+			unverifiedTrack = true
 			continue
 		}
 		var hdlrBuf [24]byte
-		if _, err := f.src.ReadAt(hdlrBuf[:], hdlr.dataAt); err != nil || string(hdlrBuf[8:12]) != "soun" {
+		if _, err := f.src.ReadAt(hdlrBuf[:], hdlr.dataAt); err != nil {
+			unverifiedTrack = true
 			continue
+		}
+		if string(hdlrBuf[8:12]) != "soun" {
+			continue
+		}
+		audioTracks++
+		if audioTracks > 1 {
+			if out.MP4Layout != MP4AudioProtected {
+				out.MP4Layout = MP4AudioAmbiguous
+			}
+			break
 		}
 		minf, ok := findChildAtom(f.src, mdia, "minf")
 		if !ok {
@@ -530,10 +559,34 @@ func (f *File) readMP4Audio() AudioProperties {
 		//     [38:40] reserved
 		//     [40:44] sample_rate (16.16 fixed point)
 		var sd [44]byte
+		if stsd.dataSize < int64(len(sd)) {
+			continue
+		}
 		if _, err := f.src.ReadAt(sd[:], stsd.dataAt); err != nil {
 			continue
 		}
 		codec := string(sd[12:16])
+		count := binary.BigEndian.Uint32(sd[4:8])
+		entrySize := int64(binary.BigEndian.Uint32(sd[8:12]))
+		switch {
+		case codec == "enca" || codec == "drms":
+			out.MP4Layout = MP4AudioProtected
+		case count > 1:
+			out.MP4Layout = MP4AudioAmbiguous
+			entries := atomLoc{dataAt: stsd.dataAt + 8, dataSize: stsd.dataSize - 8}
+			for _, name := range []string{"enca", "drms"} {
+				if _, ok := findChildAtom(f.src, entries, name); ok {
+					out.MP4Layout = MP4AudioProtected
+					break
+				}
+			}
+		case count == 1 && entrySize == stsd.dataSize-8 && (codec == "mp4a" || codec == "alac") && binary.BigEndian.Uint16(sd[24:26]) == 0:
+			out.MP4Layout = MP4AudioSingleEntry
+			children := atomLoc{dataAt: stsd.dataAt + 44, dataSize: stsd.dataSize - 44}
+			if _, ok := findChildAtom(f.src, children, "sinf"); ok {
+				out.MP4Layout = MP4AudioProtected
+			}
+		}
 		switch codec {
 		case "mp4a":
 			out.Codec = "aac"
@@ -549,7 +602,9 @@ func (f *File) readMP4Audio() AudioProperties {
 		out.Channels = int(binary.BigEndian.Uint16(sd[32:34]))
 		out.BitDepth = int(binary.BigEndian.Uint16(sd[34:36]))
 		out.SampleRate = int(binary.BigEndian.Uint32(sd[40:44]) >> 16)
-		break
+	}
+	if unverifiedTrack && out.MP4Layout == MP4AudioSingleEntry {
+		out.MP4Layout = MP4AudioUnverified
 	}
 	if out.Duration > 0 {
 		out.Bitrate = bitrateBps(f.size, out.Duration)

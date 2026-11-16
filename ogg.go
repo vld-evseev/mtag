@@ -138,14 +138,6 @@ func readOGGCommentsWithOptions(r io.ReaderAt, size int64, skipPictures bool) (*
 		_ = header
 		cursor += int64(27+len(segments)) + bodyLen
 	}
-	// We may have a half-finished packet after running out of
-	// pages — flush it just in case.
-	if len(current) > 0 {
-		packets = append(packets, current)
-	}
-	if len(packets) >= 2 {
-		return decodeOGGCommentWithOptions(packets[0], packets[1], skipPictures)
-	}
 	return nil, errors.New("ogg: comment packet not found")
 }
 

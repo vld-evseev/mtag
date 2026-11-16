@@ -65,6 +65,11 @@ func (f *File) Errs() []error {
 	return append([]error(nil), f.errs...)
 }
 
+// OggCommentError reports a failure to read the Ogg comment packet.
+// An empty tag list with this error does not indicate an empty comment packet.
+// It returns nil for other containers.
+func (f *File) OggCommentError() error { return f.oggErr }
+
 // ResetErr clears the recorded setter errors.
 func (f *File) ResetErr() { f.errs = nil }
 
