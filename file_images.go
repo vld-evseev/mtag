@@ -16,7 +16,7 @@ func (f *File) Images() []Picture {
 	if f.v2 != nil {
 		var out []Picture
 		for _, fr := range f.v2.Frames {
-			if pf, ok := fr.(*id3v2.PictureFrame); ok {
+			if pf, ok := fr.(*id3v2.PictureFrame); ok && pf.PayloadSize() == len(pf.Data) {
 				out = append(out, Picture{
 					MIME:        pf.MIME,
 					Type:        PictureType(pf.PictureType),
@@ -86,7 +86,7 @@ func (f *File) ImageSummaries() []ImageSummary {
 		var out []ImageSummary
 		for _, fr := range f.v2.Frames {
 			if pf, ok := fr.(*id3v2.PictureFrame); ok {
-				out = append(out, ImageSummary{MIME: pf.MIME, Type: PictureType(pf.PictureType), Size: len(pf.Data)})
+				out = append(out, ImageSummary{MIME: pf.MIME, Type: PictureType(pf.PictureType), Size: pf.PayloadSize()})
 			}
 		}
 		return out

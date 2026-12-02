@@ -389,7 +389,11 @@ type PictureFrame struct {
 	Description string
 	Data        []byte
 	FrameFlags  FrameFlags
+	summarySize int
 }
+
+// PayloadSize is the original image size, including for summary-only frames.
+func (p *PictureFrame) PayloadSize() int { return max(len(p.Data), p.summarySize) }
 
 func (p *PictureFrame) ID() string        { return FramePicture }
 func (p *PictureFrame) Flags() FrameFlags { return p.FrameFlags }

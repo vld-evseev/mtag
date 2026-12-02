@@ -13,18 +13,19 @@ type OpenOption interface {
 }
 
 type openConfig struct {
-	readOnly         bool
-	skipV1           bool
-	skipV2           bool
-	skipPictures     bool
-	skipAttachments  bool
-	syncV1toV2       bool
-	createV2OnV1Only bool
-	genreSync        GenreSyncStrategy
-	leadingJunkScan  int64
-	paddingBudget    int64
-	maxFileSize      int64
-	audioPropsStyle  AudioPropertiesStyle
+	readOnly            bool
+	skipV1              bool
+	skipV2              bool
+	skipPictures        bool
+	mp3PictureSummaries bool
+	skipAttachments     bool
+	syncV1toV2          bool
+	createV2OnV1Only    bool
+	genreSync           GenreSyncStrategy
+	leadingJunkScan     int64
+	paddingBudget       int64
+	maxFileSize         int64
+	audioPropsStyle     AudioPropertiesStyle
 }
 
 type openOptionFunc func(*openConfig)
@@ -95,6 +96,14 @@ func WithAudioPropertiesStyle(style AudioPropertiesStyle) OpenOption {
 // [WithReadOnly] when only scanning.
 func WithSkipPictures() OpenOption {
 	return openOptionFunc(func(c *openConfig) { c.skipPictures = true })
+}
+
+// WithMP3PictureSummaries skips supported ID3v2 picture payloads when reading
+// MP3 metadata from a read-only source. ImageSummaries still reports the image
+// type and original size. Use an ordinary open to retrieve image bytes.
+// Unsupported tag layouts use the full ID3v2 reader.
+func WithMP3PictureSummaries() OpenOption {
+	return openOptionFunc(func(c *openConfig) { c.mp3PictureSummaries = true })
 }
 
 // WithSkipAttachments drops native container attachments (currently

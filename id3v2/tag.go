@@ -241,16 +241,21 @@ func clampPadding(n int) int {
 // Read parses an ID3v2 tag from r starting at the given offset. It
 // reads header + body + optional footer.
 func Read(r io.ReaderAt, offset int64) (*Tag, error) {
-	return readWithLimit(r, offset, -1)
+	return readWithLimit(r, offset, -1, false)
 }
 
 // ReadBounded parses an ID3v2 tag from a bounded region. maxBytes is
 // the number of readable bytes available from offset onward.
 func ReadBounded(r io.ReaderAt, offset, maxBytes int64) (*Tag, error) {
-	return readWithLimit(r, offset, maxBytes)
+	return readWithLimit(r, offset, maxBytes, false)
 }
 
-func readWithLimit(r io.ReaderAt, offset, maxBytes int64) (*Tag, error) {
+// ReadBoundedPictureSummaries reads a tag and skips supported picture payloads.
+func ReadBoundedPictureSummaries(r io.ReaderAt, offset, maxBytes int64) (*Tag, error) {
+	return readWithLimit(r, offset, maxBytes, true)
+}
+
+func readWithLimit(r io.ReaderAt, offset, maxBytes int64, pictureSummaries bool) (*Tag, error) {
 	var hdrBuf [HeaderSize]byte
 	if _, err := r.ReadAt(hdrBuf[:], offset); err != nil {
 		return nil, fmt.Errorf("id3v2: read header: %w", err)
@@ -269,6 +274,11 @@ func readWithLimit(r io.ReaderAt, offset, maxBytes int64) (*Tag, error) {
 	}
 	if maxBytes >= 0 && total > maxBytes {
 		return nil, ErrTagTooLarge
+	}
+	if pictureSummaries && hdr.Flags == 0 && (hdr.Major == 3 || hdr.Major == 4) {
+		if tag := readPictureSummaryTag(io.NewSectionReader(r, offset+HeaderSize, bodySize), hdr, total); tag != nil {
+			return tag, nil
+		}
 	}
 	// Body is hdr.Size bytes following the header.
 	body := make([]byte, hdr.Size)

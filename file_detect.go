@@ -199,6 +199,10 @@ func (f *File) detectRIFF(cfg openConfig) error {
 
 // detectMP3 walks prepended, appended, and tail metadata stores.
 func (f *File) detectMP3(cfg openConfig) error {
+	readTag := id3v2.ReadBounded
+	if cfg.mp3PictureSummaries && f.forceReadOnly && f.Container() == ContainerMP3 {
+		readTag = id3v2.ReadBoundedPictureSummaries
+	}
 	if cfg.skipV2 {
 		if !cfg.skipV1 {
 			if err := f.detectV1Footer(); err != nil {
@@ -232,7 +236,7 @@ func (f *File) detectMP3(cfg openConfig) error {
 			break
 		}
 
-		tag, pErr := id3v2.ReadBounded(f.src, offset, regionSize)
+		tag, pErr := readTag(f.src, offset, regionSize)
 		if pErr == nil {
 			if f.v2 == nil {
 				f.v2 = tag
@@ -263,7 +267,7 @@ func (f *File) detectMP3(cfg openConfig) error {
 		}
 	}
 	if !cfg.skipV2 {
-		f.detectAppendedV2()
+		f.detectAppendedV2(readTag)
 	}
 	if cfg.syncV1toV2 && f.v2 == nil && f.v1 != nil {
 		f.promoteV1toV2()
@@ -304,7 +308,7 @@ func (f *File) promoteV1toV2() {
 }
 
 // detectAppendedV2 looks for an ID3v2.4 footer at the tail.
-func (f *File) detectAppendedV2() {
+func (f *File) detectAppendedV2(readTag func(io.ReaderAt, int64, int64) (*id3v2.Tag, error)) {
 	end := f.size
 	if f.v1 != nil {
 		end -= int64(id3v1.Size)
@@ -315,7 +319,7 @@ func (f *File) detectAppendedV2() {
 	if end < int64(id3v2.HeaderSize) {
 		return
 	}
-	if f.detectSeekLinkedV2(end) {
+	if f.detectSeekLinkedV2(end, readTag) {
 		return
 	}
 	var foot [id3v2.HeaderSize]byte
@@ -330,14 +334,14 @@ func (f *File) detectAppendedV2() {
 	if headerOffset < 0 {
 		return
 	}
-	tag, err := id3v2.ReadBounded(f.src, headerOffset, end-headerOffset)
+	tag, err := readTag(f.src, headerOffset, end-headerOffset)
 	if err != nil {
 		return
 	}
 	f.mergeDetectedV2(tag)
 }
 
-func (f *File) detectSeekLinkedV2(end int64) bool {
+func (f *File) detectSeekLinkedV2(end int64, readTag func(io.ReaderAt, int64, int64) (*id3v2.Tag, error)) bool {
 	if f.v2 == nil {
 		return false
 	}
@@ -353,7 +357,7 @@ func (f *File) detectSeekLinkedV2(end int64) bool {
 	if next <= base || next < 0 || next+int64(id3v2.HeaderSize) > end {
 		return false
 	}
-	tag, err := id3v2.ReadBounded(f.src, next, end-next)
+	tag, err := readTag(f.src, next, end-next)
 	if err != nil {
 		return false
 	}
